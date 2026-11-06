@@ -49,9 +49,6 @@ export default function Login() {
             {err && <div className="text-sm text-red-400" data-testid="login-error">{err}</div>}
             <Button data-testid="login-submit-button" disabled={busy} className="h-11 text-base">{busy ? "Memproses..." : "Masuk"}</Button>
           </div>
-          <div className="mt-6 rounded-md border border-dashed border-border p-3 font-mono text-[11px] text-muted-foreground">
-            Demo: admin / admin123 · kasir / kasir123
-          </div>
         </form>
       </div>
     </div>

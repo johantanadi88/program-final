@@ -59,12 +59,14 @@ function StatusBar() {
   const { user, logout } = useAuth();
   return (
     <div className="flex items-center gap-2 sm:gap-3">
-      <span data-testid="online-status" className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 font-mono text-[11px] uppercase ${online ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400"}`}>
-        {online ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />} {online ? "Online" : "Offline"}
+      <span data-testid="online-status" title={online ? "Terhubung ke server" : "Offline - Data Tersimpan Lokal"}
+        className={`flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 font-mono text-[11px] uppercase ${online ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-400" : "border-yellow-500/50 bg-yellow-500/15 text-yellow-400"}`}>
+        {online ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
+        {online ? "Online" : <><span className="sm:hidden">Offline</span><span className="hidden sm:inline">Offline - Data Tersimpan Lokal</span></>}
       </span>
       {queueCount > 0 && (
         <button data-testid="sync-queue-button" onClick={syncNow} className="flex items-center gap-1.5 rounded-full bg-yellow-500/15 px-2.5 py-1 font-mono text-[11px] text-yellow-400">
-          <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} /> {queueCount} antrian
+          <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} /> {queueCount} Pending Sync
         </button>
       )}
       <div className="hidden sm:block text-right leading-tight">

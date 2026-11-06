@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import { kvGet, kvSet, queueAll, syncQueue } from "@/lib/offline";
+import { kvGet, kvSet, syncQueue, pendingCount, custQueueAll, cacheSales } from "@/lib/offline";
 import { useAuth } from "./AuthContext";
 
 const DataCtx = createContext(null);
@@ -14,13 +14,16 @@ export function DataProvider({ children }) {
   const [queueCount, setQueueCount] = useState(0);
   const [syncing, setSyncing] = useState(false);
 
-  const countQueue = useCallback(() => queueAll().then((q) => setQueueCount((q || []).length)).catch(() => null), []);
+  const countQueue = useCallback(() => pendingCount().then(setQueueCount).catch(() => null), []);
 
   const refresh = useCallback(async () => {
     try {
       const { data: d } = await api.get("/bootstrap");
-      setData(d);
-      await kvSet("bootstrap", d);
+      const pend = await custQueueAll().catch(() => []);
+      const merged = { ...d, customers: [...pend.filter((c) => !d.customers.some((x) => x.name === c.name && x.phone === c.phone)), ...d.customers] };
+      setData(merged);
+      await kvSet("bootstrap", merged);
+      api.get("/sales", { params: { include_void: true } }).then((r) => cacheSales(r.data.items)).catch(() => null);
     } catch (e) {
       const c = await kvGet("bootstrap").catch(() => null);
       if (c) setData(c);
@@ -31,9 +34,9 @@ export function DataProvider({ children }) {
     setSyncing(true);
     const r = await syncQueue().catch(() => ({ synced: 0 }));
     setSyncing(false);
-    if (r.synced) toast.success(`${r.synced} transaksi offline berhasil di-sync ke server`);
+    if (r.synced || r.customers) toast.success(`Sync selesai: ${r.synced} transaksi & ${r.customers || 0} pelanggan baru di-upload ke server`);
     await countQueue();
-    if (r.synced) refresh();
+    if (r.synced || r.customers) refresh();
   }, [countQueue, refresh]);
 
   useEffect(() => {
@@ -45,7 +48,7 @@ export function DataProvider({ children }) {
 
   useEffect(() => {
     const on = () => { setOnline(true); toast.success("Koneksi kembali online"); syncNow(); };
-    const off = () => { setOnline(false); toast.warning("Mode Offline: transaksi akan disimpan di antrian lokal"); };
+    const off = () => { setOnline(false); toast.warning("Offline — data tersimpan lokal, transaksi akan auto-sync saat online"); };
     window.addEventListener("online", on);
     window.addEventListener("offline", off);
     return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };

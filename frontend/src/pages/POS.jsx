@@ -6,7 +6,9 @@ import { summarize, initialPaid } from "@/lib/calc";
 import { rp, todayStr, uid, PAY_METHODS, TBA } from "@/lib/format";
 import { DeliveryDateField } from "@/components/pos/DeliveryDateField";
 import { BankSelect } from "@/components/BankSelect";
-import { queueAdd, deductLocalStock } from "@/lib/offline";
+import { queueAdd, deductLocalStock, addLocalCustomer } from "@/lib/offline";
+
+const queueCustomerLocal = (c) => addLocalCustomer({ ...c, id: `local-${Date.now().toString(36)}`, _pending: true });
 import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
 import { Button } from "@/components/ui/button";
@@ -71,13 +73,17 @@ export default function POS() {
       refresh();
     } catch (e) {
       if (e.response) { toast.error(errMsg(e)); setBusy(false); return; }
-      await queueAdd(payload);
+      const pays = paid > 0 ? [{ id: "p", date: todayStr(), amount: paid, method: f.method }] : [];
+      const transfer_bank = (boot.settings?.bank_accounts || []).find((a) => a.id === payload.transfer_bank_id) || null;
+      const local = { ...summarize(lines, f.ongkir, pays), invoice_no: `OFFLINE-${payload.offline_id.slice(0, 6).toUpperCase()}`, date: todayStr(),
+        created_at: new Date().toISOString(), cashier: user.name, customer: { ...customer, name: customer.name || "Pelanggan Umum / CASH" },
+        payments: pays, transfer_bank, ongkir: Number(f.ongkir) || 0 };
+      await queueAdd({ ...payload, _display: local });
+      if (saveCust && customer.name && !customer.id) await queueCustomerLocal(customer);
       const b = await deductLocalStock(payload.items);
       if (b) setData(b);
       countQueue();
-      const pays = paid > 0 ? [{ id: "p", date: todayStr(), amount: paid, method: f.method }] : [];
-      setDone({ ...payload, ...summarize(lines, f.ongkir, pays), invoice_no: `OFFLINE-${payload.offline_id.slice(0, 6).toUpperCase()}`, date: todayStr(),
-        cashier: user.name, customer: { ...customer, name: customer.name || "Pelanggan Umum / CASH" }, items: lines, payments: pays, offline: true });
+      setDone({ ...payload, ...local, items: lines, offline: true });
       toast.warning("Offline: transaksi disimpan di antrian & akan auto-sync");
     }
     setBusy(false);

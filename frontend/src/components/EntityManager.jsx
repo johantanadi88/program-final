@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, Sel, Empty } from "@/components/common";
 import { useSort } from "@/components/SortTh";
+import { isNetErr, kvGet, queueCustomer } from "@/lib/offline";
 
 function Cell({ f, r }) {
   if (f.render) return f.render(r);
@@ -36,7 +37,10 @@ export default function EntityManager({ endpoint, fields, testid, title = "Data"
   const [fv, setFv] = useState("");
   const [edit, setEdit] = useState(null);
 
-  const load = useCallback(() => api.get(endpoint).then((r) => setRows(r.data)).catch((e) => toast.error(errMsg(e))), [endpoint]);
+  const load = useCallback(() => api.get(endpoint).then((r) => setRows(r.data)).catch(async (e) => {
+    if (endpoint === "/customers" && isNetErr(e)) return setRows(((await kvGet("bootstrap")) || {}).customers || []);
+    return toast.error(errMsg(e));
+  }), [endpoint]);
   useEffect(() => { load(); }, [load]);
 
   const save = async () => {
@@ -44,7 +48,11 @@ export default function EntityManager({ endpoint, fields, testid, title = "Data"
       const body = { ...edit };
       fields.filter((f) => f.type === "number").forEach((f) => { if (body[f.key] !== undefined) body[f.key] = Number(body[f.key]) || 0; });
       if (edit.id) await api.put(`${endpoint}/${edit.id}`, body);
-      else await api.post(endpoint, body);
+      else await api.post(endpoint, body).catch(async (e) => {
+        if (endpoint !== "/customers" || !isNetErr(e)) throw e;
+        await queueCustomer(body);
+        toast.warning("Offline: pelanggan disimpan lokal (Pending Sync)");
+      });
       toast.success(`${title} tersimpan`);
       setEdit(null);
       load();

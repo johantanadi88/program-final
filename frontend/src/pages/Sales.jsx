@@ -14,6 +14,7 @@ import { useDocs } from "@/components/docs/useDocs";
 import { useSort } from "@/components/SortTh";
 import { PdfMenu } from "@/components/docs/PdfMenu";
 import { VoidTable } from "@/components/sales/VoidTable";
+import { cacheSales, localSales, isNetErr } from "@/lib/offline";
 
 const INIT = { q: "", customer_id: "", status: "", payment_status: "", bank_id: "", date_field: "date", date_from: "", date_to: "" };
 
@@ -56,10 +57,15 @@ export default function Sales() {
     total: (s) => Number(s.grand_total || 0), balance: (s) => Number(s.balance || 0), payment: (s) => s.payment_status,
   }, { id: "sales" });
 
-  const load = useCallback(() => api.get("/sales", { params: { ...fl, only_void: isVoid } }).then((r) => setData(r.data)).catch((e) => toast.error(errMsg(e))), [fl, isVoid]);
+  const load = useCallback(() => api.get("/sales", { params: { ...fl, only_void: isVoid } })
+    .then((r) => { setData(r.data); cacheSales(r.data.items).catch(() => null); })
+    .catch(async (e) => {
+      if (!isNetErr(e)) return toast.error(errMsg(e));
+      return setData(await localSales({ ...fl, only_void: isVoid }));
+    }), [fl, isVoid]);
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
   const changed = (s) => { load(); refresh(); if (s?.id) setDetail(s); };
-  const openDetail = (s) => api.get(`/sales/${s.id}`).then((r) => setDetail(r.data));
+  const openDetail = (s) => (s.pending_sync ? setDetail(s) : api.get(`/sales/${s.id}`).then((r) => setDetail(r.data)).catch(() => setDetail(s)));
 
   return (
     <div>
@@ -72,6 +78,7 @@ export default function Sales() {
         <button data-testid="sales-tab-void" onClick={() => switchView("void")} className={`pill h-10 px-4 ${isVoid ? "border-red-500 bg-red-500/15 text-red-300" : "bg-background"}`}>Void / Dibatalkan</button>
       </div>
       <Filters fl={fl} setFl={setFl} customers={customers} isVoid={isVoid} />
+      {data.offline && <div className="mb-3 rounded-md border border-yellow-500/50 bg-yellow-500/10 px-3 py-2 text-sm text-yellow-300" data-testid="sales-offline-banner">Offline — menampilkan Riwayat Penjualan dari memori lokal. Transaksi berlabel "Pending Sync" akan di-upload otomatis saat online.</div>}
       {isVoid ? <VoidTable items={data.items} onOpen={openDetail} id="sales-void" /> : (
       <div className="panel overflow-x-auto" data-testid="sales-table">
         <table className="dtable">
@@ -87,7 +94,7 @@ export default function Sales() {
                 <td className="text-xs">{s.deliveries?.length ? s.deliveries.map((d) => <div key={d.id}>Rit {d.rit}: {fdate(d.date)}</div>) : <span className="text-muted-foreground">-</span>}</td>
                 <td className="num">{rp(s.grand_total)}</td>
                 <td className={`num ${s.balance > 0 ? "text-orange-300" : "text-muted-foreground"}`}>{rp(s.balance)}</td>
-                <td><span className={`tag ${s.payment_status === "Lunas" ? "bg-emerald-500/15 text-emerald-300" : "bg-orange-500/15 text-orange-300"}`}>{s.payment_status}</span>{s.transfer_bank && <div className="mt-0.5 whitespace-nowrap font-mono text-[10px] text-muted-foreground" data-testid={`sales-bank-${i}`}>{s.transfer_bank.bank} · {s.transfer_bank.number}</div>}</td>
+                <td><span className={`tag ${s.payment_status === "Lunas" ? "bg-emerald-500/15 text-emerald-300" : s.pending_sync ? "bg-yellow-500/20 text-yellow-300" : "bg-orange-500/15 text-orange-300"}`} data-testid={`sales-payment-status-${i}`}>{s.payment_status}</span>{s.transfer_bank && <div className="mt-0.5 whitespace-nowrap font-mono text-[10px] text-muted-foreground" data-testid={`sales-bank-${i}`}>{s.transfer_bank.bank} · {s.transfer_bank.number}</div>}</td>
                 <td className="text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                   <Button size="icon" variant="ghost" title="Cetak ulang nota" data-testid={`sales-print-${i}`} onClick={() => printNota(s)}><Printer className="h-4 w-4" /></Button>
                   <PdfMenu sale={s} compact testid={`sales-pdf-${i}`} />

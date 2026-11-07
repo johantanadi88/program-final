@@ -9,6 +9,10 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { PageHeader, Sel, Empty } from "@/components/common";
 import { DeliveryDialog } from "@/components/sales/SaleDialogs";
 import { useSort } from "@/components/SortTh";
+import { DeliveryStatusDialog } from "@/components/sales/DeliveryStatusDialog";
+import { useDocs } from "@/components/docs/useDocs";
+import { useData } from "@/context/DataContext";
+import { cacheSales, isNetErr, localSales, localSaleUpdate } from "@/lib/offline";
 
 const SHIP = {
   none: ["Belum Dikirim", "bg-sky-500/15 text-sky-300 border-sky-500/40"],
@@ -16,6 +20,7 @@ const SHIP = {
   done: ["Selesai", "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"],
 };
 const shipState = (s) => {
+  if (s.delivery_status?.status === "Terkirim") return "done";
   const total = s.items.reduce((a, i) => a + Number(i.qty || 0), 0);
   const sent = s.items.reduce((a, i) => a + Number(i.delivered_qty || 0), 0);
   if (s.order_status === "close" || (total > 0 && sent >= total - 1e-9)) return "done";
@@ -29,13 +34,16 @@ function ShipBadge({ state, testid }) {
   return <span data-testid={testid} className={`inline-block whitespace-nowrap rounded border px-2 py-0.5 font-mono text-[11px] ${cls}`}>{label}</span>;
 }
 
-function StatusMenu({ s, i, onSet }) {
+function StatusMenu({ s, i, onSet, onDelivery, onViewSJ }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" data-testid={`delivery-status-btn-${i}`}>Update Status <ChevronDown className="h-3 w-3" /></Button>
+        <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" disabled={s.id === s.offline_id} title={s.id === s.offline_id ? "Transaksi offline belum di-sync" : ""} data-testid={`delivery-status-btn-${i}`}>Update Status <ChevronDown className="h-3 w-3" /></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        <DropdownMenuItem data-testid={`delivery-update-ship-${i}`} onClick={() => onDelivery(s)}>Update Status Pengiriman (Terkirim / Gagal)</DropdownMenuItem>
+        {s.deliveries?.length > 0 && <DropdownMenuItem data-testid={`delivery-view-sj-${i}`} onClick={() => onViewSJ(s)}>Lihat / Cetak Surat Jalan Terakhir</DropdownMenuItem>}
+        <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-xs">Status Pesanan</DropdownMenuLabel>
         <DropdownMenuSeparator />
         {Object.entries(STATUS).map(([k, v]) => (
@@ -48,7 +56,7 @@ function StatusMenu({ s, i, onSet }) {
   );
 }
 
-function DeliveryRow({ s, i, onShip, onSet }) {
+function DeliveryRow({ s, i, onShip, onSet, onDelivery, onViewSJ }) {
   const st = shipState(s);
   const lines = itemSummary(s.items);
   return (
@@ -71,14 +79,20 @@ function DeliveryRow({ s, i, onShip, onSet }) {
         <div className="mt-1 flex items-center gap-2">
           <ShipBadge state={st} testid={`delivery-row-status-${i}`} />
           {s.deliveries?.length > 0 && <span className="font-mono text-[10px] text-muted-foreground">{s.deliveries.length} rit</span>}
+          {s.pending_sync && <span className="rounded bg-yellow-500/20 px-1.5 py-0.5 font-mono text-[10px] text-yellow-300" data-testid={`delivery-row-pending-${i}`}>Pending Sync</span>}
         </div>
+        {s.delivery_status && (
+          <div className={`mt-1 text-[11px] ${s.delivery_status.status === "Terkirim" ? "text-emerald-300" : "text-red-300"}`} data-testid={`delivery-row-ship-status-${i}`}>
+            {s.delivery_status.status === "Terkirim" ? "Terkirim" : "Gagal / Ditunda"}{s.delivery_status.receiver ? ` · diterima ${s.delivery_status.receiver}` : ""}{s.delivery_status.note ? ` · ${s.delivery_status.note}` : ""}
+          </div>
+        )}
       </td>
       <td className="w-px whitespace-nowrap text-right">
         <div className="flex justify-end gap-1">
-          <Button size="sm" className="h-7 gap-1 px-2 text-xs" disabled={st === "done"} data-testid={`delivery-ship-btn-${i}`} onClick={() => onShip(s)}>
+          <Button size="sm" className="h-7 gap-1 px-2 text-xs" disabled={st === "done" || s.pending_sync || !navigator.onLine} data-testid={`delivery-ship-btn-${i}`} onClick={() => onShip(s)}>
             <Truck className="h-3.5 w-3.5" /> Atur Pengiriman / SJ
           </Button>
-          <StatusMenu s={s} i={i} onSet={onSet} />
+          <StatusMenu s={s} i={i} onSet={onSet} onDelivery={onDelivery} onViewSJ={onViewSJ} />
         </div>
       </td>
     </tr>
@@ -94,8 +108,18 @@ export default function Delivery() {
   const [ship, setShip] = useState(null);
 
   const dates = tab === "today" ? [todayStr(), todayStr()] : tab === "tomorrow" ? [todayStr(1), todayStr(1)] : tab === "tba" ? [TBA, TBA] : [range.from, range.to];
-  const load = useCallback(() => api.get("/sales", { params: { q, date_field: "delivery", date_from: dates[0], date_to: dates[1] } })
-    .then((r) => setItems(r.data.items)).catch((e) => toast.error(errMsg(e))), [q, dates[0], dates[1]]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [offline, setOffline] = useState(false);
+  const [shipSt, setShipSt] = useState(null);
+  const { countQueue } = useData();
+  const { printSJ } = useDocs();
+  const params = { q, date_field: "delivery", date_from: dates[0], date_to: dates[1] };
+  const load = useCallback(() => api.get("/sales", { params })
+    .then((r) => { setItems(r.data.items); setOffline(false); cacheSales(r.data.items).catch(() => null); })
+    .catch(async (e) => {
+      if (!isNetErr(e)) return toast.error(errMsg(e));
+      setOffline(true);
+      return setItems((await localSales(params)).items.filter((s) => !s.pending_sync || s.delivery_date));
+    }), [q, dates[0], dates[1]]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
 
   const rows = items.filter((s) => !shipFl || shipState(s) === shipFl);
@@ -106,7 +130,17 @@ export default function Delivery() {
   const count = (k) => items.filter((s) => shipState(s) === k).length;
 
   const setStatus = async (s, st) => {
-    try { await api.patch(`/sales/${s.id}/status`, { order_status: st }); toast.success(`${s.invoice_no} → ${STATUS[st].label}`); load(); } catch (e) { toast.error(errMsg(e)); }
+    const url = `/sales/${s.id}/status`;
+    try {
+      await api.patch(url, { order_status: st });
+      toast.success(`${s.invoice_no} → ${STATUS[st].label}`);
+    } catch (e) {
+      if (!isNetErr(e)) return toast.error(errMsg(e));
+      await localSaleUpdate(s, { kind: "order_status", method: "patch", url, body: { order_status: st } }, { order_status: st });
+      countQueue();
+      toast.warning("Offline: status disimpan lokal (Pending Sync)");
+    }
+    return load();
   };
 
   return (
@@ -127,11 +161,12 @@ export default function Delivery() {
           <Input data-testid="delivery-search-input" className="h-10 pl-9" placeholder="Cari nota, pelanggan, alamat..." value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <Sel testid="delivery-ship-filter" value={shipFl} onChange={setShipFl} placeholder="Semua Status" options={Object.entries(SHIP).map(([k, [l]]) => ({ value: k, label: l }))} />
       </div>
+      {offline && <div className="mb-3 rounded-md border border-yellow-500/50 bg-yellow-500/10 px-3 py-2 text-sm text-yellow-300" data-testid="delivery-offline-banner">Offline — daftar pengiriman & Surat Jalan dari memori lokal. Update status pengiriman disimpan sebagai "Pending Sync".</div>}
       <div className="panel overflow-hidden">
         <div className="max-h-[70vh] overflow-auto" data-testid="delivery-list">
           <table className="dtable dtable-compact">
             <thead><tr>{th("invoice", "No. Nota | Tanggal")}{th("customer", "Pelanggan & HP/WA")}{th("address", "Alamat & Catatan Kirim")}{th("status", "Item & Status Kirim")}<th className="text-right">Aksi</th></tr></thead>
-            <tbody>{sorted.map((s, i) => <DeliveryRow key={s.id} s={s} i={i} onShip={setShip} onSet={setStatus} />)}</tbody>
+            <tbody>{sorted.map((s, i) => <DeliveryRow key={s.id} s={s} i={i} onShip={setShip} onSet={setStatus} onDelivery={setShipSt} onViewSJ={(x) => printSJ(x, x.deliveries[x.deliveries.length - 1])} />)}</tbody>
           </table>
           {!sorted.length && <Empty text="Tidak ada jadwal pengiriman pada periode ini" />}
         </div>
@@ -140,6 +175,7 @@ export default function Delivery() {
         </div>
       </div>
       <DeliveryDialog sale={ship} onClose={() => setShip(null)} onDone={() => load()} />
+      <DeliveryStatusDialog sale={shipSt} onClose={() => setShipSt(null)} onDone={() => load()} />
     </div>
   );
 }

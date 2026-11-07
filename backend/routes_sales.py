@@ -237,6 +237,22 @@ async def set_status(sid: str, body: dict, user=Depends(get_user)):
     return out(await get_sale(sid), user)
 
 
+DELIVERY_STATUSES = ("Terkirim", "Gagal / Ditunda")
+
+
+@router.patch("/sales/{sid}/delivery-status")
+async def set_delivery_status(sid: str, body: dict, user=Depends(get_user)):
+    st = body.get("status")
+    if st not in DELIVERY_STATUSES:
+        raise HTTPException(400, "Status pengiriman tidak valid")
+    await get_sale(sid)
+    entry = {"status": st, "receiver": (body.get("receiver") or "").strip(), "note": (body.get("note") or "").strip(),
+             "at": body.get("at") or now_iso(), "by": user["name"], "offline": bool(body.get("offline"))}
+    await db.sales.update_one({"id": sid}, {"$set": {"delivery_status": entry}, "$push": {"delivery_log": entry}})
+    return out(await get_sale(sid), user)
+
+
+
 @router.post("/sales/{sid}/approve-credit")
 async def approve_credit(sid: str, user=Depends(require_admin)):
     await db.sales.update_one({"id": sid}, {"$set": {"credit_approved": True, "approved_by": user["name"]}})

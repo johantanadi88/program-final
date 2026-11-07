@@ -13,6 +13,7 @@ import { PODetail } from "@/components/purchases/PODetail";
 import { PODialog } from "@/components/purchases/PODialog";
 import { useDocs } from "@/components/docs/useDocs";
 import { useSort } from "@/components/SortTh";
+import { cacheMerge, isNetErr, localPOs } from "@/lib/offline";
 
 const BADGE = {
   Draft: ["Draft", "bg-slate-500/15 text-slate-300 border-slate-500/40"],
@@ -79,6 +80,7 @@ function PORow({ p, i, isAdmin, warehouses, onOpen, onPrint, onEdit, onVoid }) {
     <tr data-testid={`po-row-${i}`} className={`cursor-pointer ${poLateDays(p) ? "bg-red-500/10 shadow-[inset_3px_0_0_0_rgb(239_68_68)] hover:bg-red-500/15" : ""}`} onClick={() => onOpen(p)}>
       <td className="w-px whitespace-nowrap">
         <span className="font-mono font-semibold text-orange-300" data-testid={`po-row-number-${i}`}>{p.po_no}</span>
+        {p.pending_sync && <span className="ml-1 rounded bg-yellow-500/20 px-1.5 py-0.5 font-mono text-[10px] text-yellow-300" data-testid={`po-row-pending-${i}`}>Pending Sync</span>}
         <span className="font-mono text-xs text-muted-foreground"> | {fdate(p.date)}</span>
       </td>
       <td className="w-px whitespace-nowrap">{p.supplier_name}</td>
@@ -122,10 +124,11 @@ export default function Purchases() {
     receipt: (p) => `${["none", "partial", "full"].indexOf(receiptState(p))} ${receiptDate(p) || ""}`, total: (p) => Number(p.total || 0),
   }, { id: "po" });
 
+  const apply = (d) => { setData(d); setSel((cur) => (cur ? d.items.find((p) => p.id === cur.id) || null : null)); };
   const load = useCallback(() => api.get("/purchases", { params: fl }).then((r) => {
-    setData(r.data);
-    setSel((cur) => (cur ? r.data.items.find((p) => p.id === cur.id) || null : null));
-  }).catch((e) => toast.error(errMsg(e))), [fl]);
+    apply(r.data);
+    cacheMerge("po_cache", r.data.items).catch(() => null);
+  }).catch(async (e) => (isNetErr(e) ? apply(await localPOs(fl)) : toast.error(errMsg(e)))), [fl]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
 
   const voidPO = async (po) => {
@@ -156,6 +159,7 @@ export default function Purchases() {
           </button>
         </div>
       )}
+      {data.offline && <div className="mb-3 rounded-md border border-yellow-500/50 bg-yellow-500/10 px-3 py-2 text-sm text-yellow-300" data-testid="po-offline-banner">Offline — daftar PO dari memori lokal. Draf PO & penerimaan barang yang dibuat sekarang berstatus "Pending Sync" dan di-upload otomatis saat online.</div>}
       <div className="panel overflow-hidden">
         <div className="max-h-[70vh] overflow-auto" data-testid="po-list">
           <table className="dtable dtable-compact">

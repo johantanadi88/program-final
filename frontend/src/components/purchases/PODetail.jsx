@@ -10,9 +10,10 @@ import { Input } from "@/components/ui/input";
 import { Field, Sel } from "@/components/common";
 import { useDocs } from "@/components/docs/useDocs";
 import { useSort } from "@/components/SortTh";
+import { isNetErr, localReceivePO } from "@/lib/offline";
 
 function ReceivePanel({ po, onChanged }) {
-  const { warehouses, refresh } = useData();
+  const { warehouses, refresh, setData, countQueue } = useData();
   const [st, setSt] = useState("Dalam Proses");
   const [wh, setWh] = useState(po.warehouse || "G1");
   const [rq, setRq] = useState({});
@@ -25,9 +26,17 @@ function ReceivePanel({ po, onChanged }) {
   }, [po]);
   const save = async () => {
     try {
-      const { data } = await api.patch(`/purchases/${po.id}/receive`, { status: st, warehouse: wh, received_date: rd, items: Object.entries(rq).map(([line_id, v]) => ({ line_id, received_qty: Number(v) })) });
-      toast.success(`Status penerimaan: ${st}`);
-      refresh();
+      const body = { status: st, warehouse: wh, received_date: rd, items: Object.entries(rq).map(([line_id, v]) => ({ line_id, received_qty: Number(v) })) };
+      const off = String(po.id).startsWith("local-") || !navigator.onLine;
+      const { data } = await (off ? Promise.reject(new Error("offline")) : api.patch(`/purchases/${po.id}/receive`, body)).catch(async (e) => {
+        if (!isNetErr(e)) throw e;
+        const r = await localReceivePO(po, body);
+        if (r.boot) setData(r.boot);
+        countQueue();
+        toast.warning("Offline: penerimaan barang disimpan lokal (Pending Sync) — stok lokal POS sudah diperbarui");
+        return { data: r.po };
+      });
+      if (!data.pending_sync) { toast.success(`Status penerimaan: ${st}`); refresh(); }
       onChanged(data);
     } catch (e) { toast.error(errMsg(e)); }
   };

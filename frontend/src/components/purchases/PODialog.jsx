@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Plus, Trash2 } from "lucide-react";
 import { api, errMsg } from "@/lib/api";
+import { isNetErr, localCreatePO } from "@/lib/offline";
 import { rp, num, todayStr, uid } from "@/lib/format";
 import { useData } from "@/context/DataContext";
 import { Button } from "@/components/ui/button";
@@ -42,7 +43,7 @@ function POItemRow({ it, i, upd, del, products }) {
 }
 
 export function PODialog({ po, open, onClose, onSaved }) {
-  const { suppliers, products, warehouses } = useData();
+  const { suppliers, products, warehouses, countQueue } = useData();
   const [f, setF] = useState(null);
   useEffect(() => {
     if (!open) return;
@@ -55,8 +56,13 @@ export function PODialog({ po, open, onClose, onSaved }) {
     try {
       const body = { ...f, paid_amount: Number(f.paid_amount) || 0, total_manual: f.total_manual === "" || f.total_manual == null ? null : Number(f.total_manual),
         items: f.items.map((it) => ({ ...it, qty: Number(it.qty), length: Number(it.length) || 0, hpp_unit: Number(it.hpp_unit) || 0 })) };
-      const { data } = po ? await api.put(`/purchases/${po.id}`, body) : await api.post("/purchases", body);
-      toast.success(po ? "PO diperbarui, HPP & utang dagang disesuaikan" : `PO ${data.po_no} dibuat`);
+      const { data } = po ? await api.put(`/purchases/${po.id}`, body) : await api.post("/purchases", body).catch(async (e) => {
+        if (!isNetErr(e)) throw e;
+        const local = await localCreatePO(body, suppliers, warehouses[0]?.code);
+        countQueue();
+        return { data: local };
+      });
+      toast[data.pending_sync ? "warning" : "success"](po ? "PO diperbarui, HPP & utang dagang disesuaikan" : data.pending_sync ? `Offline: Draf ${data.po_no} disimpan lokal (Pending Sync)` : `PO ${data.po_no} dibuat`);
       onSaved?.(data);
       onClose();
     } catch (e) { toast.error(errMsg(e)); }

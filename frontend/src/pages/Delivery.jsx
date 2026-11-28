@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ChevronDown, Search, Truck } from "lucide-react";
+import { ChevronDown, Printer, Search, Truck } from "lucide-react";
 import { api, errMsg } from "@/lib/api";
 import { num, fdate, fdt, todayStr, qtyUnit, STATUS, TBA } from "@/lib/format";
 import { Input } from "@/components/ui/input";
@@ -61,7 +61,7 @@ const pickupAge = (s) => (s.delivery_mode === "pickup" && s.pickup_status !== "S
   ? Math.floor((new Date(`${todayStr()}T00:00:00`) - new Date(`${String(s.date).slice(0, 10)}T00:00:00`)) / 86400000) : 0);
 const pickupLate = (s) => pickupAge(s) > PICKUP_LIMIT;
 
-function PickupInfo({ s, i, onPickup }) {
+function PickupInfo({ s, i, onPickup, onReceipt }) {
   const done = s.pickup_status === "Sudah Dijemput";
   return (
     <div className="mt-1 flex flex-wrap items-center gap-2" data-testid={`delivery-row-pickup-${i}`}>
@@ -70,12 +70,13 @@ function PickupInfo({ s, i, onPickup }) {
       </span>
       {done && <span className="font-mono text-[10px] text-muted-foreground">{fdt(s.picked_up_at)} · {s.picked_up_by}</span>}
       {pickupLate(s) && <span className="rounded border border-red-500/60 bg-red-500/20 px-2 py-0.5 font-mono text-[11px] font-bold text-red-300" data-testid={`delivery-row-pickup-late-${i}`}>BELUM DIAMBIL {pickupAge(s)} HARI</span>}
+      <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" data-testid={`delivery-pickup-receipt-${i}`} onClick={() => onReceipt(s)}><Printer className="h-3.5 w-3.5" /> Tanda Terima</Button>
       {!done && <Button size="sm" className="h-7 bg-emerald-600 px-2 text-xs hover:bg-emerald-700" disabled={s.id === s.offline_id} data-testid={`delivery-pickup-confirm-${i}`} onClick={() => onPickup(s)}>Konfirmasi Sudah Dijemput</Button>}
     </div>
   );
 }
 
-function DeliveryRow({ s, i, onShip, onSet, onDelivery, onViewSJ, onPickup }) {
+function DeliveryRow({ s, i, onShip, onSet, onDelivery, onViewSJ, onPickup, onReceipt }) {
   const st = shipState(s);
   const lines = itemSummary(s.items);
   return (
@@ -100,7 +101,7 @@ function DeliveryRow({ s, i, onShip, onSet, onDelivery, onViewSJ, onPickup }) {
           {s.deliveries?.length > 0 && <span className="font-mono text-[10px] text-muted-foreground">{s.deliveries.length} rit</span>}
           {s.pending_sync && <span className="rounded bg-yellow-500/20 px-1.5 py-0.5 font-mono text-[10px] text-yellow-300" data-testid={`delivery-row-pending-${i}`}>Pending Sync</span>}
         </div>
-        {s.delivery_mode === "pickup" && <PickupInfo s={s} i={i} onPickup={onPickup} />}
+        {s.delivery_mode === "pickup" && <PickupInfo s={s} i={i} onPickup={onPickup} onReceipt={onReceipt} />}
         {s.delivery_status && (
           <div className={`mt-1 text-[11px] ${s.delivery_status.status === "Terkirim" ? "text-emerald-300" : "text-red-300"}`} data-testid={`delivery-row-ship-status-${i}`}>
             {s.delivery_status.status === "Terkirim" ? "Terkirim" : "Gagal / Ditunda"}{s.delivery_status.receiver ? ` · diterima ${s.delivery_status.receiver}` : ""}{s.delivery_status.note ? ` · ${s.delivery_status.note}` : ""}
@@ -131,7 +132,7 @@ export default function Delivery() {
   const [offline, setOffline] = useState(false);
   const [shipSt, setShipSt] = useState(null);
   const { countQueue } = useData();
-  const { printSJ } = useDocs();
+  const { printSJ, printPickup } = useDocs();
   const params = tab === "pickup" ? { q, pickup_status: "Menunggu Dijemput" } : { q, date_field: "delivery", date_from: dates[0], date_to: dates[1] };
   const load = useCallback(() => api.get("/sales", { params })
     .then((r) => { setItems(r.data.items); setOffline(false); cacheSales(r.data.items).catch(() => null); })
@@ -155,8 +156,9 @@ export default function Delivery() {
     const url = `/sales/${s.id}/pickup-confirm`;
     const at = new Date().toISOString();
     try {
-      await api.post(url, { at });
+      const { data } = await api.post(url, { at });
       toast.success(`${s.invoice_no}: Sudah Dijemput`);
+      if (window.confirm("Cetak Tanda Terima Jemput untuk ditandatangani konsumen?")) printPickup(data);
     } catch (e) {
       if (!isNetErr(e)) return toast.error(errMsg(e));
       await localSaleUpdate(s, { kind: "pickup", method: "post", url, body: { at } }, { pickup_status: "Sudah Dijemput", picked_up_at: at, picked_up_by: "offline" });
@@ -207,7 +209,7 @@ export default function Delivery() {
         <div className="max-h-[70vh] overflow-auto" data-testid="delivery-list">
           <table className="dtable dtable-compact">
             <thead><tr>{th("invoice", "No. Nota | Tanggal")}{th("customer", "Pelanggan & HP/WA")}{th("address", "Alamat & Catatan Kirim")}{th("status", "Item & Status Kirim")}<th className="text-right">Aksi</th></tr></thead>
-            <tbody>{sorted.map((s, i) => <DeliveryRow key={s.id} s={s} i={i} onShip={setShip} onSet={setStatus} onDelivery={setShipSt} onViewSJ={(x) => printSJ(x, x.deliveries[x.deliveries.length - 1])} onPickup={confirmPickup} />)}</tbody>
+            <tbody>{sorted.map((s, i) => <DeliveryRow key={s.id} s={s} i={i} onShip={setShip} onSet={setStatus} onDelivery={setShipSt} onViewSJ={(x) => printSJ(x, x.deliveries[x.deliveries.length - 1])} onPickup={confirmPickup} onReceipt={printPickup} />)}</tbody>
           </table>
           {!sorted.length && <Empty text="Tidak ada jadwal pengiriman pada periode ini" />}
         </div>

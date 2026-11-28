@@ -6,6 +6,7 @@ import { waLink } from "@/lib/format";
 import { Nota } from "./Nota";
 import { SuratJalan } from "./SuratJalan";
 import { PODoc } from "./PODoc";
+import { PickupReceipt } from "./PickupReceipt";
 import { useAuth } from "@/context/AuthContext";
 import { usePdf } from "@/components/PdfProvider";
 import { pdfName } from "@/lib/pdf";
@@ -58,6 +59,12 @@ export function useDocs() {
     });
   const printSJ = (sale, delivery) =>
     setDoc({ type: "sj", title: `Surat Jalan ${delivery.sj_no}`, node: <SuratJalan sale={sale} delivery={delivery} settings={settings} warehouses={warehouses} /> });
+  const printPickup = (sale, variant = "thermal80") =>
+    setDoc({
+      type: variant, title: `Tanda Terima Jemput ${sale.invoice_no}`,
+      node: <PickupReceipt sale={sale} settings={settings} variant={variant} />,
+      extra: <Button variant="outline" data-testid="pickup-receipt-size-toggle" onClick={() => printPickup(sale, variant === "thermal80" ? "a5" : "thermal80")}>Ganti ke {variant === "thermal80" ? "A5" : "Struk 80mm"}</Button>,
+    });
   const printPO = (po, paper = "a4") =>
     setDoc({
       type: `po_${paper}`, title: `Cetak PO ${po.po_no} · ${paper.toUpperCase()}`,
@@ -68,5 +75,5 @@ export function useDocs() {
         </Button>
       ),
     });
-  return { printNota, printSJ, sendWA, printPO, pdfNota, pdfStruk, pdfSJ };
+  return { printNota, printSJ, sendWA, printPO, pdfNota, pdfStruk, pdfSJ, printPickup };
 }

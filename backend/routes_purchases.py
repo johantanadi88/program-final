@@ -164,6 +164,8 @@ async def receive_po(pid: str, body: dict, user=Depends(get_user)):
         if sale:
             for ln in sale["items"]:
                 if ln["line_id"] in sale_updates:
+                    if sale_updates[ln["line_id"]] and not ln.get("indent_received"):
+                        ln["ready_at"] = po.get("received_date") or today()
                     ln["indent_received"] = sale_updates[ln["line_id"]]
                     ln["warehouse"] = wh
             await db.sales.replace_one({"id": sale["id"]}, sale)

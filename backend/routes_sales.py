@@ -93,7 +93,7 @@ async def list_sales(q: str = "", customer_id: str = "", status: str = "", payme
     if customer_id:
         query["customer.id"] = customer_id
     if status:
-        query["order_status"] = status
+        query["order_status"] = {"$in": status.split(",")} if "," in status else status
     if payment_status:
         query["payment_status"] = payment_status
     if pickup_status:
@@ -257,6 +257,28 @@ async def confirm_pickup(sid: str, body: dict = None, user=Depends(get_user)):
     sale["order_status"] = compute_status(sale)
     await db.sales.replace_one({"id": sid}, sale)
     return out(sale, user)
+
+
+@router.patch("/sales/{sid}/delivery-info")
+async def set_delivery_info(sid: str, body: dict, user=Depends(get_user)):
+    sale = await get_sale(sid)
+    upd = {k: body[k] for k in ("delivery_date", "route_note", "delivery_address") if k in body}
+    if "phone" in body:
+        upd["customer.phone"] = (body.get("phone") or "").strip()
+    if body.get("postpone"):
+        upd["delivery_status"] = {"status": "Gagal / Ditunda", "receiver": "", "note": (body.get("note") or "").strip(),
+                                  "at": body.get("at") or now_iso(), "by": user["name"], "rescheduled_to": body.get("delivery_date")}
+    if not upd:
+        raise HTTPException(400, "Tidak ada perubahan")
+    ops = {"$set": upd}
+    if body.get("postpone"):
+        ops["$push"] = {"delivery_log": upd["delivery_status"]}
+    await db.sales.update_one({"id": sid}, ops)
+    cid = (sale.get("customer") or {}).get("id")
+    cust = {k: v for k, v in (("phone", upd.get("customer.phone")), ("address", body.get("delivery_address"))) if v}
+    if cid and cust:
+        await db.customers.update_one({"id": cid}, {"$set": cust})
+    return out(await get_sale(sid), user)
 
 
 DELIVERY_STATUSES = ("Terkirim", "Gagal / Ditunda")

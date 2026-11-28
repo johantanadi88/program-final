@@ -1,5 +1,6 @@
-import { useMemo } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useMemo, useState } from "react";
+import { CalendarCheck, ChevronLeft, ChevronRight } from "lucide-react";
+import { Input } from "@/components/ui/input";
 import { fdate, todayStr } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Empty } from "@/components/common";
@@ -47,7 +48,20 @@ function MonthGrid({ ym, byDate, day, setDay }) {
   );
 }
 
-function DayList({ day, list }) {
+function MoveDate({ s, i, onMove }) {
+  const [d, setD] = useState(s.delivery_date);
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border pt-2" data-testid={`delivery-cal-move-${i}`}>
+      <span className="text-[11px] text-muted-foreground">Pindah jadwal ke</span>
+      <Input type="date" min={todayStr()} className="h-8 w-40 text-xs" data-testid={`delivery-cal-move-date-${i}`} value={d} onChange={(e) => setD(e.target.value)} />
+      <Button size="sm" className="h-8 gap-1 px-2 text-xs" disabled={!d || d === s.delivery_date || s.id === s.offline_id} data-testid={`delivery-cal-move-btn-${i}`} onClick={() => onMove(s, d)}>
+        <CalendarCheck className="h-3.5 w-3.5" /> Pindahkan
+      </Button>
+    </div>
+  );
+}
+
+function DayList({ day, list, canMove, onMove }) {
   return (
     <div className="panel p-3" data-testid="delivery-cal-daylist">
       <div className="mb-2 font-heading text-lg uppercase">Jadwal {fdate(day)} · {list.length} konsumen</div>
@@ -61,6 +75,7 @@ function DayList({ day, list }) {
             </div>
             <div className="text-xs text-muted-foreground">{s.delivery_address || s.customer?.address || "Alamat kosong"}</div>
             <div className="mt-1 text-xs">{s.items.map(lineText).join(" · ")}</div>
+            {canMove && shipState(s) !== "done" && <MoveDate key={s.delivery_date} s={s} i={i} onMove={onMove} />}
           </div>
         ))}
       </div>
@@ -68,7 +83,13 @@ function DayList({ day, list }) {
   );
 }
 
-export function CalendarTab({ items, ym, setYm, day, setDay }) {
+export function CalendarTab({ items, ym, setYm, day, setDay, canMove, act }) {
+  const onMove = async (s, d) => {
+    if (!window.confirm(`Pindahkan jadwal kirim ${s.customer?.name || s.invoice_no} dari ${fdate(s.delivery_date)} ke ${fdate(d)}?`)) return;
+    await act.info(s, { delivery_date: d }, `Jadwal ${s.invoice_no} dipindah ke ${fdate(d)}`);
+    setDay(d);
+    if (d.slice(0, 7) !== ym) setYm(d.slice(0, 7));
+  };
   const byDate = useMemo(() => items.reduce((a, s) => ({ ...a, [s.delivery_date]: [...(a[s.delivery_date] || []), s] }), {}), [items]);
   const [y, m] = ym.split("-").map(Number);
   return (
@@ -81,7 +102,7 @@ export function CalendarTab({ items, ym, setYm, day, setDay }) {
         </div>
         <MonthGrid ym={ym} byDate={byDate} day={day} setDay={setDay} />
       </div>
-      <DayList day={day} list={byDate[day] || []} />
+      <DayList day={day} list={byDate[day] || []} canMove={canMove} onMove={onMove} />
     </div>
   );
 }

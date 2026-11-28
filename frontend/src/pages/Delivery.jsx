@@ -9,6 +9,7 @@ import { DeliveryDialog } from "@/components/sales/SaleDialogs";
 import { DeliveryStatusDialog } from "@/components/sales/DeliveryStatusDialog";
 import { useDocs } from "@/components/docs/useDocs";
 import { useData } from "@/context/DataContext";
+import { useAuth } from "@/context/AuthContext";
 import { cacheSales, isNetErr, localSales, localSaleUpdate } from "@/lib/offline";
 import { TodayTab } from "@/components/delivery/TodayTab";
 import { ReadyTab } from "@/components/delivery/ReadyTab";
@@ -57,6 +58,7 @@ export default function Delivery() {
   const [day, setDay] = useState(todayStr());
   const [dlg, setDlg] = useState({});
   const { countQueue } = useData();
+  const { isAdmin } = useAuth();
   const { printSJ, printPickup } = useDocs();
   const { items, offline, load } = useDeliveryData(tab, q, ym);
   const open = (k) => (s) => setDlg({ [k]: s });
@@ -118,7 +120,7 @@ export default function Delivery() {
       {offline && <div className="mb-3 rounded-md border border-yellow-500/50 bg-yellow-500/10 px-3 py-2 text-sm text-yellow-300" data-testid="delivery-offline-banner">Offline — data pengiriman & Surat Jalan dari memori lokal. Perubahan disimpan sebagai "Pending Sync".</div>}
       {(tab === "today" || tab === "pickup") && <TodayTab items={items} act={act} />}
       {tab === "ready" && <ReadyTab items={items} act={act} />}
-      {tab === "calendar" && <CalendarTab items={items} ym={ym} setYm={setYm} day={day} setDay={setDay} />}
+      {tab === "calendar" && <CalendarTab items={items} ym={ym} setYm={setYm} day={day} setDay={setDay} canMove={isAdmin} act={act} />}
       <DeliveryDialog sale={dlg.ship} onClose={close} onDone={() => load()} />
       <DeliveryStatusDialog sale={dlg.status} onClose={close} onDone={() => load()} />
       <ContactDialog sale={dlg.contact} onClose={close} onSave={saveContact} />

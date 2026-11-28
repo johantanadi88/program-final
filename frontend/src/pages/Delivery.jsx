@@ -56,6 +56,11 @@ function StatusMenu({ s, i, onSet, onDelivery, onViewSJ }) {
   );
 }
 
+const PICKUP_LIMIT = 3;
+const pickupAge = (s) => (s.delivery_mode === "pickup" && s.pickup_status !== "Sudah Dijemput" && s.date
+  ? Math.floor((new Date(`${todayStr()}T00:00:00`) - new Date(`${String(s.date).slice(0, 10)}T00:00:00`)) / 86400000) : 0);
+const pickupLate = (s) => pickupAge(s) > PICKUP_LIMIT;
+
 function PickupInfo({ s, i, onPickup }) {
   const done = s.pickup_status === "Sudah Dijemput";
   return (
@@ -64,6 +69,7 @@ function PickupInfo({ s, i, onPickup }) {
         Jemput Sendiri · {s.pickup_status || "Menunggu Dijemput"}
       </span>
       {done && <span className="font-mono text-[10px] text-muted-foreground">{fdt(s.picked_up_at)} · {s.picked_up_by}</span>}
+      {pickupLate(s) && <span className="rounded border border-red-500/60 bg-red-500/20 px-2 py-0.5 font-mono text-[11px] font-bold text-red-300" data-testid={`delivery-row-pickup-late-${i}`}>BELUM DIAMBIL {pickupAge(s)} HARI</span>}
       {!done && <Button size="sm" className="h-7 bg-emerald-600 px-2 text-xs hover:bg-emerald-700" disabled={s.id === s.offline_id} data-testid={`delivery-pickup-confirm-${i}`} onClick={() => onPickup(s)}>Konfirmasi Sudah Dijemput</Button>}
     </div>
   );
@@ -73,7 +79,7 @@ function DeliveryRow({ s, i, onShip, onSet, onDelivery, onViewSJ, onPickup }) {
   const st = shipState(s);
   const lines = itemSummary(s.items);
   return (
-    <tr data-testid={`delivery-row-${i}`}>
+    <tr data-testid={`delivery-row-${i}`} className={pickupLate(s) ? "bg-red-500/10 shadow-[inset_3px_0_0_0_rgb(239_68_68)]" : ""}>
       <td className="w-px whitespace-nowrap">
         <div className="font-mono font-semibold text-orange-300" data-testid={`delivery-row-invoice-${i}`}>{s.invoice_no}</div>
         <div className="font-mono text-[11px] text-muted-foreground">Trx {fdate(s.date)}</div>
@@ -191,6 +197,11 @@ export default function Delivery() {
           <Input data-testid="delivery-search-input" className="h-10 pl-9" placeholder="Cari nota, pelanggan, alamat..." value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <Sel testid="delivery-ship-filter" value={shipFl} onChange={setShipFl} placeholder="Semua Status" options={Object.entries(SHIP).map(([k, [l]]) => ({ value: k, label: l }))} />
       </div>
+      {items.some(pickupLate) && (
+        <div className="mb-3 rounded-md border border-red-500/60 bg-red-500/10 px-3 py-2 text-sm text-red-300" data-testid="delivery-pickup-late-alert">
+          <b>{items.filter(pickupLate).length} nota jemput</b> sudah lebih dari {PICKUP_LIMIT} hari belum diambil konsumen. Hubungi konsumen atau buka tab Menunggu Dijemput.
+        </div>
+      )}
       {offline && <div className="mb-3 rounded-md border border-yellow-500/50 bg-yellow-500/10 px-3 py-2 text-sm text-yellow-300" data-testid="delivery-offline-banner">Offline — daftar pengiriman & Surat Jalan dari memori lokal. Update status pengiriman disimpan sebagai "Pending Sync".</div>}
       <div className="panel overflow-hidden">
         <div className="max-h-[70vh] overflow-auto" data-testid="delivery-list">

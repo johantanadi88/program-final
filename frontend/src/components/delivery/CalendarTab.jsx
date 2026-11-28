@@ -18,7 +18,8 @@ const shiftMonth = (ym, d) => {
   return `${t.getFullYear()}-${pad(t.getMonth() + 1)}`;
 };
 
-function MonthGrid({ ym, byDate, day, setDay }) {
+function MonthGrid({ ym, byDate, day, setDay, onDropSale }) {
+  const [over, setOver] = useState(null);
   const [y, m] = ym.split("-").map(Number);
   const lead = (new Date(y, m - 1, 1).getDay() + 6) % 7;
   const total = new Date(y, m, 0).getDate();
@@ -33,7 +34,10 @@ function MonthGrid({ ym, byDate, day, setDay }) {
         const notReady = list.filter((s) => !isReady(s)).length;
         return (
           <button key={d} type="button" data-testid={`delivery-cal-day-${d}`} onClick={() => setDay(d)}
-            className={`relative flex h-16 flex-col items-start rounded-md border p-1.5 text-left transition-colors ${day === d ? "border-primary bg-primary/15" : "border-border hover:bg-secondary"} ${d < today ? "opacity-50" : ""}`}>
+            onDragOver={(e) => { if (onDropSale && d >= today) { e.preventDefault(); setOver(d); } }}
+            onDragLeave={() => setOver((o) => (o === d ? null : o))}
+            onDrop={(e) => { e.preventDefault(); setOver(null); const id = e.dataTransfer.getData("text/sale-id"); if (id && d >= today) onDropSale(id, d); }}
+            className={`relative flex h-16 flex-col items-start rounded-md border p-1.5 text-left transition-colors ${over === d ? "border-emerald-400 bg-emerald-500/20 ring-2 ring-emerald-400" : day === d ? "border-primary bg-primary/15" : "border-border hover:bg-secondary"} ${d < today ? "opacity-50" : ""}`}>
             <span className={`font-mono text-sm ${d === today ? "font-bold text-orange-300" : ""}`}>{Number(d.slice(8))}</span>
             {list.length > 0 && (
               <span className="mt-auto flex gap-1">
@@ -65,10 +69,14 @@ function DayList({ day, list, canMove, onMove }) {
   return (
     <div className="panel p-3" data-testid="delivery-cal-daylist">
       <div className="mb-2 font-heading text-lg uppercase">Jadwal {fdate(day)} · {list.length} konsumen</div>
+      {canMove && list.length > 0 && <div className="mb-2 text-[11px] text-muted-foreground" data-testid="delivery-cal-drag-hint">Tips: seret kartu konsumen ke kotak tanggal lain di kalender untuk memindahkan jadwal.</div>}
       {!list.length && <Empty text="Tidak ada jadwal pengiriman di tanggal ini" />}
       <div className="grid gap-2">
         {list.map((s, i) => (
-          <div key={s.id} className="rounded-md border border-border p-2" data-testid={`delivery-cal-item-${i}`}>
+          <div key={s.id} data-testid={`delivery-cal-item-${i}`}
+            draggable={canMove && shipState(s) !== "done" && s.id !== s.offline_id}
+            onDragStart={(e) => { e.dataTransfer.setData("text/sale-id", s.id); e.dataTransfer.effectAllowed = "move"; }}
+            className={`rounded-md border border-border p-2 ${canMove && shipState(s) !== "done" ? "cursor-grab active:cursor-grabbing hover:border-primary" : ""}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div><b>{s.customer?.name || "-"}</b> <span className="font-mono text-xs text-muted-foreground">{s.customer?.phone || "No. HP kosong"} · {s.invoice_no}</span></div>
               <div className="flex gap-1"><ReadyBadge s={s} testid={`delivery-cal-ready-${i}`} /><ShipBadge state={shipState(s)} /></div>
@@ -100,7 +108,8 @@ export function CalendarTab({ items, ym, setYm, day, setDay, canMove, act }) {
           <div className="font-heading text-xl uppercase" data-testid="delivery-cal-month">{new Date(y, m - 1, 1).toLocaleDateString("id-ID", { month: "long", year: "numeric" })}</div>
           <Button size="icon" variant="ghost" data-testid="delivery-cal-next" onClick={() => setYm(shiftMonth(ym, 1))}><ChevronRight className="h-4 w-4" /></Button>
         </div>
-        <MonthGrid ym={ym} byDate={byDate} day={day} setDay={setDay} />
+        <MonthGrid ym={ym} byDate={byDate} day={day} setDay={setDay}
+          onDropSale={canMove ? (id, d) => { const s = items.find((x) => x.id === id); if (s && s.delivery_date !== d) onMove(s, d); } : null} />
       </div>
       <DayList day={day} list={byDate[day] || []} canMove={canMove} onMove={onMove} />
     </div>

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ChevronDown, Search, Truck } from "lucide-react";
 import { api, errMsg } from "@/lib/api";
-import { num, fdate, todayStr, qtyUnit, STATUS, TBA } from "@/lib/format";
+import { num, fdate, fdt, todayStr, qtyUnit, STATUS, TBA } from "@/lib/format";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -20,14 +20,14 @@ const SHIP = {
   done: ["Selesai", "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"],
 };
 const shipState = (s) => {
-  if (s.delivery_status?.status === "Terkirim") return "done";
+  if (s.delivery_status?.status === "Terkirim" || s.pickup_status === "Sudah Dijemput") return "done";
   const total = s.items.reduce((a, i) => a + Number(i.qty || 0), 0);
   const sent = s.items.reduce((a, i) => a + Number(i.delivered_qty || 0), 0);
   if (s.order_status === "close" || (total > 0 && sent >= total - 1e-9)) return "done";
   return sent > 0 ? "partial" : "none";
 };
 const itemSummary = (items = []) => items.map((i) => `${num(i.qty)} ${qtyUnit(i)} ${i.name}`);
-const TABS = [["today", "Pengiriman Hari Ini"], ["tomorrow", "Pengiriman Besok"], ["range", "Rentang Tanggal"], ["tba", "TBA (Belum Dijadwalkan)"]];
+const TABS = [["today", "Pengiriman Hari Ini"], ["tomorrow", "Pengiriman Besok"], ["range", "Rentang Tanggal"], ["tba", "TBA (Belum Dijadwalkan)"], ["pickup", "Menunggu Dijemput"]];
 
 function ShipBadge({ state, testid }) {
   const [label, cls] = SHIP[state];
@@ -56,7 +56,20 @@ function StatusMenu({ s, i, onSet, onDelivery, onViewSJ }) {
   );
 }
 
-function DeliveryRow({ s, i, onShip, onSet, onDelivery, onViewSJ }) {
+function PickupInfo({ s, i, onPickup }) {
+  const done = s.pickup_status === "Sudah Dijemput";
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-2" data-testid={`delivery-row-pickup-${i}`}>
+      <span className={`rounded border px-2 py-0.5 font-mono text-[11px] font-semibold ${done ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300" : "border-orange-500/60 bg-orange-500/20 text-orange-300"}`}>
+        Jemput Sendiri · {s.pickup_status || "Menunggu Dijemput"}
+      </span>
+      {done && <span className="font-mono text-[10px] text-muted-foreground">{fdt(s.picked_up_at)} · {s.picked_up_by}</span>}
+      {!done && <Button size="sm" className="h-7 bg-emerald-600 px-2 text-xs hover:bg-emerald-700" disabled={s.id === s.offline_id} data-testid={`delivery-pickup-confirm-${i}`} onClick={() => onPickup(s)}>Konfirmasi Sudah Dijemput</Button>}
+    </div>
+  );
+}
+
+function DeliveryRow({ s, i, onShip, onSet, onDelivery, onViewSJ, onPickup }) {
   const st = shipState(s);
   const lines = itemSummary(s.items);
   return (
@@ -81,6 +94,7 @@ function DeliveryRow({ s, i, onShip, onSet, onDelivery, onViewSJ }) {
           {s.deliveries?.length > 0 && <span className="font-mono text-[10px] text-muted-foreground">{s.deliveries.length} rit</span>}
           {s.pending_sync && <span className="rounded bg-yellow-500/20 px-1.5 py-0.5 font-mono text-[10px] text-yellow-300" data-testid={`delivery-row-pending-${i}`}>Pending Sync</span>}
         </div>
+        {s.delivery_mode === "pickup" && <PickupInfo s={s} i={i} onPickup={onPickup} />}
         {s.delivery_status && (
           <div className={`mt-1 text-[11px] ${s.delivery_status.status === "Terkirim" ? "text-emerald-300" : "text-red-300"}`} data-testid={`delivery-row-ship-status-${i}`}>
             {s.delivery_status.status === "Terkirim" ? "Terkirim" : "Gagal / Ditunda"}{s.delivery_status.receiver ? ` · diterima ${s.delivery_status.receiver}` : ""}{s.delivery_status.note ? ` · ${s.delivery_status.note}` : ""}
@@ -112,14 +126,15 @@ export default function Delivery() {
   const [shipSt, setShipSt] = useState(null);
   const { countQueue } = useData();
   const { printSJ } = useDocs();
-  const params = { q, date_field: "delivery", date_from: dates[0], date_to: dates[1] };
+  const params = tab === "pickup" ? { q, pickup_status: "Menunggu Dijemput" } : { q, date_field: "delivery", date_from: dates[0], date_to: dates[1] };
   const load = useCallback(() => api.get("/sales", { params })
     .then((r) => { setItems(r.data.items); setOffline(false); cacheSales(r.data.items).catch(() => null); })
     .catch(async (e) => {
       if (!isNetErr(e)) return toast.error(errMsg(e));
       setOffline(true);
-      return setItems((await localSales(params)).items.filter((s) => !s.pending_sync || s.delivery_date));
-    }), [q, dates[0], dates[1]]); // eslint-disable-line react-hooks/exhaustive-deps
+      const rows = (await localSales(tab === "pickup" ? { q } : params)).items;
+      return setItems(tab === "pickup" ? rows.filter((s) => s.pickup_status === "Menunggu Dijemput") : rows.filter((s) => !s.pending_sync || s.delivery_date));
+    }), [q, tab, dates[0], dates[1]]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
 
   const rows = items.filter((s) => !shipFl || shipState(s) === shipFl);
@@ -129,6 +144,21 @@ export default function Delivery() {
   }, { id: "delivery" });
   const count = (k) => items.filter((s) => shipState(s) === k).length;
 
+  const confirmPickup = async (s) => {
+    if (!window.confirm(`Konfirmasi barang nota ${s.invoice_no} sudah dijemput konsumen?`)) return null;
+    const url = `/sales/${s.id}/pickup-confirm`;
+    const at = new Date().toISOString();
+    try {
+      await api.post(url, { at });
+      toast.success(`${s.invoice_no}: Sudah Dijemput`);
+    } catch (e) {
+      if (!isNetErr(e)) return toast.error(errMsg(e));
+      await localSaleUpdate(s, { kind: "pickup", method: "post", url, body: { at } }, { pickup_status: "Sudah Dijemput", picked_up_at: at, picked_up_by: "offline" });
+      countQueue();
+      toast.warning("Offline: serah terima disimpan lokal (Pending Sync)");
+    }
+    return load();
+  };
   const setStatus = async (s, st) => {
     const url = `/sales/${s.id}/status`;
     try {
@@ -166,7 +196,7 @@ export default function Delivery() {
         <div className="max-h-[70vh] overflow-auto" data-testid="delivery-list">
           <table className="dtable dtable-compact">
             <thead><tr>{th("invoice", "No. Nota | Tanggal")}{th("customer", "Pelanggan & HP/WA")}{th("address", "Alamat & Catatan Kirim")}{th("status", "Item & Status Kirim")}<th className="text-right">Aksi</th></tr></thead>
-            <tbody>{sorted.map((s, i) => <DeliveryRow key={s.id} s={s} i={i} onShip={setShip} onSet={setStatus} onDelivery={setShipSt} onViewSJ={(x) => printSJ(x, x.deliveries[x.deliveries.length - 1])} />)}</tbody>
+            <tbody>{sorted.map((s, i) => <DeliveryRow key={s.id} s={s} i={i} onShip={setShip} onSet={setStatus} onDelivery={setShipSt} onViewSJ={(x) => printSJ(x, x.deliveries[x.deliveries.length - 1])} onPickup={confirmPickup} />)}</tbody>
           </table>
           {!sorted.length && <Empty text="Tidak ada jadwal pengiriman pada periode ini" />}
         </div>

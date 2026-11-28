@@ -47,7 +47,7 @@ export default function POS() {
   const [customer, setCustomer] = useState(EMPTY_CUST);
   const [saveCust, setSaveCust] = useState(false);
   const [lines, setLines] = useState([]);
-  const [f, setF] = useState({ delivery_date: TBA, ongkir: 0, notes: "", method: "Tunai", dp: "", due_date: todayStr(14), cash: "" });
+  const [f, setF] = useState({ delivery_date: TBA, delivery_mode: "delivery", ongkir: 0, notes: "", method: "Tunai", dp: "", due_date: todayStr(14), cash: "" });
   const [done, setDone] = useState(null);
   const [sj, setSj] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -55,13 +55,13 @@ export default function POS() {
   const t = summarize(lines, f.ongkir);
   const paid = initialPaid(f.method, t.grand_total, f.dp);
 
-  const reset = () => { setCustomer(EMPTY_CUST); setSaveCust(false); setLines([]); setF((s) => ({ ...s, ongkir: 0, notes: "", dp: "", cash: "", method: "Tunai" })); };
+  const reset = () => { setCustomer(EMPTY_CUST); setSaveCust(false); setLines([]); setF((s) => ({ ...s, ongkir: 0, notes: "", dp: "", cash: "", method: "Tunai", delivery_date: TBA, delivery_mode: "delivery" })); };
 
   const submit = async () => {
     if (!lines.length) return toast.error("Keranjang masih kosong");
     if (f.method === "DP" && !(Number(f.dp) > 0)) return toast.error("Isi nominal DP");
     if (f.method === "Transfer" && boot.settings?.bank_accounts?.length && !f.bank_id) return toast.error("Pilih bank tujuan transfer");
-    const payload = { offline_id: uid(), customer, save_customer: saveCust, delivery_date: f.delivery_date, delivery_address: customer.address,
+    const payload = { offline_id: uid(), customer, save_customer: saveCust, delivery_date: f.delivery_date, delivery_mode: f.delivery_mode, delivery_address: customer.address,
       notes: f.notes, ongkir: Number(f.ongkir) || 0, payment_method: f.method, dp_amount: Number(f.dp) || 0, transfer_bank_id: f.method === "Transfer" ? f.bank_id || null : null,
       due_date: ["Piutang", "DP"].includes(f.method) ? f.due_date : null, items: lines.map(({ _key, ...l }) => l) };
     setBusy(true);
@@ -96,7 +96,7 @@ export default function POS() {
         <div className="flex min-h-0 flex-1 flex-col gap-3 lg:overflow-y-auto lg:pr-1" data-testid="pos-checkout-scroll">
           <div className="panel p-4"><div className="mb-2 font-heading text-lg uppercase">Data Konsumen & Jadwal</div>
             <CustomerForm customer={customer} setCustomer={setCustomer} save={saveCust} setSave={setSaveCust} />
-            <DeliveryDateField className="mt-3" value={f.delivery_date} onChange={(v) => set("delivery_date", v)} />
+            <DeliveryDateField className="mt-3" allowPickup value={f.delivery_date} mode={f.delivery_mode} onChange={(v, m) => setF((s) => ({ ...s, delivery_date: v, delivery_mode: m || s.delivery_mode }))} />
           </div>
           <div className="panel p-4"><div className="font-heading text-lg uppercase">Keranjang ({lines.length})</div>
             <CartLines lines={lines} onChange={setLines} />

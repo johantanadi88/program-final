@@ -56,6 +56,8 @@ async def create_sale(data: dict, user: dict, date: Optional[str] = None) -> dic
             "payment_method": data.get("payment_method", "Tunai"), "due_date": data.get("due_date"),
             "payments": [], "deliveries": [], "voided": False, "cashier": user["name"],
             "offline_id": data.get("offline_id"), "created_at": now_iso()}
+    if data.get("delivery_mode") == "pickup":
+        sale.update({"delivery_mode": "pickup", "delivery_date": sale["date"], "pickup_status": "Menunggu Dijemput"})
     sale_totals(sale)
     method = sale["payment_method"]
     sale["transfer_bank"] = await resolve_bank(data.get("transfer_bank_id")) if method == "Transfer" else None
@@ -83,7 +85,8 @@ async def post_sale(body: dict, user=Depends(get_user)):
 @router.get("/sales")
 async def list_sales(q: str = "", customer_id: str = "", status: str = "", payment_status: str = "",
                      date_field: str = "date", date_from: str = "", date_to: str = "", include_void: bool = False,
-                     only_void: bool = False, bank_id: str = "", user=Depends(get_user)):
+                     only_void: bool = False, bank_id: str = "", pickup_status: str = "",
+                     user=Depends(get_user)):
     query = {"voided": True} if only_void else {} if include_void else {"voided": {"$ne": True}}
     if bank_id:
         query["$and"] = [{"$or": [{"transfer_bank.id": bank_id}, {"payments.bank.id": bank_id}]}]
@@ -93,6 +96,8 @@ async def list_sales(q: str = "", customer_id: str = "", status: str = "", payme
         query["order_status"] = status
     if payment_status:
         query["payment_status"] = payment_status
+    if pickup_status:
+        query["pickup_status"] = pickup_status
     field = {"delivery": "delivery_date", "void": "voided_at"}.get(date_field, "date")
     rng = {}
     if date_from:
@@ -235,6 +240,23 @@ async def set_status(sid: str, body: dict, user=Depends(get_user)):
         raise HTTPException(400, "Status tidak valid")
     await db.sales.update_one({"id": sid}, {"$set": {"order_status": st}})
     return out(await get_sale(sid), user)
+
+
+@router.post("/sales/{sid}/pickup-confirm")
+async def confirm_pickup(sid: str, body: dict = None, user=Depends(get_user)):
+    sale = await get_sale(sid)
+    if sale.get("delivery_mode") != "pickup":
+        raise HTTPException(400, "Transaksi ini bukan Jemput Sendiri")
+    if sale.get("pickup_status") == "Sudah Dijemput":
+        return out(sale, user)
+    at = (body or {}).get("at") or now_iso()
+    for it in sale["items"]:
+        it["delivered_qty"] = f(it["qty"])
+    sale.update({"pickup_status": "Sudah Dijemput", "picked_up_at": at, "picked_up_by": user["name"],
+                 "picked_up_note": ((body or {}).get("note") or "").strip()})
+    sale["order_status"] = compute_status(sale)
+    await db.sales.replace_one({"id": sid}, sale)
+    return out(sale, user)
 
 
 DELIVERY_STATUSES = ("Terkirim", "Gagal / Ditunda")

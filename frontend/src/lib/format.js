@@ -43,7 +43,7 @@ export const transferLine = (b) => `${b.bank}: ${b.number} a/n ${b.holder}`;
 export function notaText(sale, st = {}) {
   const L = [`*${st.name || "HORAS BAJA"}*`, st.address || "", `Telp ${st.phone || ""} | WA ${st.wa1 || ""}`, "",
     `No. Nota: ${sale.invoice_no}`, `Tanggal: ${fdate(sale.date)}`, `Pelanggan: ${sale.customer?.name}`,
-    `Rencana Kirim: ${fdate(sale.delivery_date)}`, "------------------------"];
+    sale.delivery_mode === "pickup" ? "Pengambilan: Jemput Sendiri di Toko" : `Rencana Kirim: ${fdate(sale.delivery_date)}`, "------------------------"];
   sale.items.forEach((it, i) => {
     L.push(`${i + 1}. ${it.name}`, `   ${lineQty(it)} @${rp(it.price)}${it.is_length ? "/m" : ""} = ${rp(it.subtotal)}`);
     if (it.bend_subtotal > 0) L.push(`   Upah Lengkung: ${num(it.qty)} ${it.unit} x ${rp(it.bend_fee)} = ${rp(it.bend_subtotal)}`);

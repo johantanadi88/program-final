@@ -104,6 +104,7 @@ export function PODetail({ po, onChanged, onEdit }) {
                   <td className="w-full min-w-[160px]">{it.name}{it.color && !it.name.includes(it.color) ? ` · ${it.color}` : ""}</td>
                   <td className="w-px whitespace-nowrap text-xs" data-testid={`po-detail-spec-${i}`}>
                     {it.is_length ? `${num(it.length)} m · ${bendLabel(it.bend)}` : [it.thickness, it.color].filter(Boolean).join(" · ") || "-"}
+                    {isAdmin && it.bend_subtotal > 0 && <div className="text-orange-300">+ Upah lengkung {rp(it.bend_fee)}/lbr = {rp(it.bend_subtotal)}</div>}
                   </td>
                   <td className="num w-px" data-testid={`po-detail-qty-${i}`}>{num(it.qty)} {qtyUnit(it)}</td>
                   <td className="num w-px">{it.is_length ? `${num(it.total_meter)} m` : "-"}</td>

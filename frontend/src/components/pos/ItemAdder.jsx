@@ -226,7 +226,7 @@ function IndentBuilder({ onAdd }) {
     const pb = productBend(p);
     const canBend = isBendable(p.category_name, p.is_length);
     return setF((s) => ({ ...s, product_id: id, category: p.category_name || s.category, brand: p.brand || "", thickness: p.thickness || "",
-      color: p.color || "", price: p.price ?? "", bend_fee: pb.upah_lengkung, bend: canBend && pb.is_lengkung ? "lengkung" : "lurus" }));
+      color: "", price: p.price ?? "", bend_fee: pb.upah_lengkung, bend: canBend && pb.is_lengkung ? "lengkung" : "lurus" }));
   };
   const bendable = isLen && isBendable(catName, true);
   const bend = bendable ? f.bend : "lurus";
@@ -259,7 +259,7 @@ function IndentBuilder({ onAdd }) {
         )}
         {noMaterial && <Field label="Merk (manual)"><Input data-testid="indent-brand-input" value={f.brand} onChange={(e) => set("brand", e.target.value)} /></Field>}
         <Field label="Tebal"><Input data-testid="indent-thickness-input" value={f.thickness} onChange={(e) => set("thickness", e.target.value)} placeholder="0.30" /></Field>
-        <Field label="Warna"><Input data-testid="indent-color-input" value={f.color} onChange={(e) => set("color", e.target.value)} placeholder="Biru" /></Field>
+        <Field label="Warna"><Input data-testid="indent-color-input" value={f.color} onChange={(e) => set("color", e.target.value)} placeholder="Ketik warna sesuai request konsumen" className="placeholder:text-muted-foreground/60" /></Field>
         {isLen ? (
           <Field label="Panjang Kustom (m)"><Input data-testid="indent-length-input" type="number" step="0.01" value={f.length} onChange={(e) => set("length", e.target.value)} className="font-mono" /></Field>
         ) : (

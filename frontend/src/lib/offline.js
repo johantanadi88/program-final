@@ -161,7 +161,7 @@ export async function localCreatePO(body, suppliers, warehouse) {
   const id = localId();
   const sup = suppliers.find((s) => s.id === body.supplier_id);
   const items = body.items.map((it, i) => ({ ...it, line_id: `${id}-${i}`, received_qty: 0,
-    subtotal: Number(it.qty) * Number(it.hpp_unit || 0) * (it.is_length ? Number(it.length) || 1 : 1) }));
+    subtotal: Number(it.qty) * Number(it.hpp_unit || 0) * (it.is_length ? Number(it.length) || 1 : 1) + (it.bend === "lengkung" ? Number(it.qty) * (Number(it.bend_fee) || 0) : 0) }));
   const total = body.total_manual ?? items.reduce((a, it) => a + it.subtotal, 0);
   const po = { ...body, id, po_no: `DRAFT-OFFLINE-${id.slice(-4).toUpperCase()}`, type: "manual", supplier_name: sup?.name, items, total,
     debt: total - Number(body.paid_amount || 0), receive_status: "Draft", warehouse: body.warehouse || warehouse, status_log: [],

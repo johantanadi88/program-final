@@ -21,7 +21,7 @@ async def build_items(raw_items):
     items = []
     for r in raw_items:
         it = {k: r.get(k) for k in ("line_id", "product_id", "name", "category_name", "is_length", "length", "qty",
-                                     "unit", "bend", "brand", "thickness", "color", "hpp_unit", "ratio",
+                                     "unit", "bend", "bend_fee", "brand", "thickness", "color", "hpp_unit", "ratio",
                                      "sale_line_id", "received_qty", "stock_applied")}
         it = {k: v for k, v in it.items() if v is not None}
         if f(it.get("qty")) <= 0:

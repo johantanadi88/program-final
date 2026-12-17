@@ -39,7 +39,10 @@ def calc_po_item(it: dict) -> dict:
     qty = f(it.get("qty"))
     it["total_meter"] = round(qty * f(it.get("length")), 2) if it.get("is_length") else 0
     base = it["total_meter"] if it.get("is_length") else qty * (f(it.get("ratio")) or 1)
-    it["subtotal"] = round(base * f(it.get("hpp_unit")))
+    it["material_subtotal"] = round(base * f(it.get("hpp_unit")))
+    it["bend_fee"] = f(it.get("bend_fee")) if it.get("bend") == "lengkung" else 0
+    it["bend_subtotal"] = round(qty * it["bend_fee"])
+    it["subtotal"] = it["material_subtotal"] + it["bend_subtotal"]
     it.setdefault("line_id", uid())
     it.setdefault("received_qty", 0)
     it.setdefault("stock_applied", 0)
